@@ -15,10 +15,14 @@ RUN apt-get update && \
 RUN apt-get update && \
     apt-get install unminimize -y && \
     yes | unminimize && \
+    apt-get upgrade && \
     rm -rf /var/lib/apt/lists
 
 # squash image due to unminimize re-installing a lot of packages
 FROM scratch
+
+ARG UBUNTU_RELEASE=noble
+
 COPY --from=base / /
 
 LABEL MAINTAINER jonathan-boudreau@protonmail.com
@@ -79,6 +83,12 @@ COPY ./setup-nvim.sh /tmp/setup-nvim.sh
 
 RUN bash /tmp/setup-nvim.sh && sudo rm -rf /tmp/*
 
+COPY ./setup-opencode.sh ./opencode.jsonc /tmp
+RUN set -e; echo ${UBUNTU_RELEASE}; \
+    if [ "$UBUNTU_RELEASE" = "resolute" ]; then bash /tmp/setup-opencode.sh; fi; \
+    sudo rm -rf /tmp/*
+
+RUN mkdir -p ~/.local/
 ENV IMAGE_CLASS=base
 
 # fixes potential permission issues

@@ -14,6 +14,7 @@ from argparse import ArgumentParser
 
 language_images = [
     {'name': 'dev-base', 'tag': 'noble'},
+    {'name': 'dev-base', 'tag': 'resolute', 'args': {'UBUNTU_RELEASE': 'resolute'}},
     {'name': 'py-dev', 'tag': 'noble'},
     {'name': 'nodejs-dev', 'tag': 'noble'},
     {'name': 'devops', 'tag': 'noble'},
@@ -143,7 +144,7 @@ def run_tests(image):
 def build_image(image, no_push):
     print('\033[1;33mBuilding image: {}\033[0;0m'.format(image['full_name']))
     sys.stdout.flush()
-    command = [builder_binary, 'build', '--tag', image['full_name']]
+    command = [builder_binary, 'build', '--platform', 'linux/amd64,linux/arm64', '--tag', image['full_name']]
     if 'args' in image:
         for k, v in image['args'].items():
             command.append('--build-arg')
