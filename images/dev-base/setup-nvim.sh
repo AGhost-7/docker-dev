@@ -18,9 +18,9 @@ sudo chown "$USER:$USER" "$HOME/.editorconfig"
 sudo apt-get update
 
 # Install neovim
-url=https://github.com/neovim/neovim/releases/download/v0.11.6/nvim-linux-x86_64.tar.gz
+url=https://github.com/neovim/neovim/releases/download/v0.12.7/nvim-linux-x86_64.tar.gz
 if [ $(uname -m) == "aarch64" ]; then
-	url=https://github.com/neovim/neovim/releases/download/v0.11.6/nvim-linux-arm64.tar.gz
+	url=https://github.com/neovim/neovim/releases/download/v0.12.7/nvim-linux-arm64.tar.gz
 fi
 curl -L -o /tmp/nvim.tar.gz "$url"
 sudo tar xvf /tmp/nvim.tar.gz -C /usr/local --strip-components=1
