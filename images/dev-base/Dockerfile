@@ -88,6 +88,10 @@ RUN set -e; echo ${UBUNTU_RELEASE}; \
     if [ "$UBUNTU_RELEASE" = "resolute" ]; then bash /tmp/setup-opencode.sh; fi; \
     sudo rm -rf /tmp/*
 
+# session persistence
+RUN mkdir -p ~/.local/share/opencode
+VOLUME $HOME/.local/share/opencode
+
 RUN mkdir -p ~/.local/
 ENV IMAGE_CLASS=base
 
