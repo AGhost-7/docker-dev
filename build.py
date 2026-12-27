@@ -6,7 +6,7 @@
 
 from __future__ import print_function
 from os import path, environ
-from subprocess import call, check_output
+from subprocess import call, check_output, DEVNULL
 import sys
 import re
 import os
@@ -141,32 +141,82 @@ def run_tests(image):
             run_vader_tests(image, vader_dir)
 
 
-def build_image(image, no_push):
+def build_image(image, no_push, platforms):
     print('\033[1;33mBuilding image: {}\033[0;0m'.format(image['full_name']))
     sys.stdout.flush()
-    command = [builder_binary, 'build', '--platform', 'linux/amd64,linux/arm64', '--tag', image['full_name']]
-    if 'args' in image:
-        for k, v in image['args'].items():
-            command.append('--build-arg')
-            command.append(k + '=' + v)
 
-    command.append(path.join('images', image['path']))
-    debug('build command', command)
-    code = call(command)
-    if code > 0:
-        raise BuildException(image['full_name'], 'Build', code)
-
-    #run_tests(image)
-
-    if not no_push:
-        code = call([builder_binary, 'push', image['full_name']])
+    if builder_binary == 'podman':
+        # Build per-arch and assemble a manifest list. A plain multi-platform
+        # podman build + push does not reliably publish a multi-arch manifest,
+        # which leaves dependents unable to resolve non-native architectures.
+        # Clear any existing image/tag or manifest list with the same name.
+        call([builder_binary, 'manifest', 'rm', image['full_name']],
+             stdout=DEVNULL, stderr=DEVNULL)
+        call([builder_binary, 'rmi', '-f', image['full_name']],
+             stdout=DEVNULL, stderr=DEVNULL)
+        code = call([builder_binary, 'manifest', 'create', image['full_name']])
         if code > 0:
-            raise BuildException(image['full_name'], 'Push', code)
+            raise BuildException(image['full_name'], 'Build', code)
+
+        for platform in platforms:
+            command = [
+                builder_binary, 'build',
+                '--platform', platform,
+                '--manifest', image['full_name'],
+            ]
+            if 'args' in image:
+                for k, v in image['args'].items():
+                    command.append('--build-arg')
+                    command.append(k + '=' + v)
+            command.append(path.join('images', image['path']))
+            debug('build command', command)
+            code = call(command)
+            if code > 0:
+                raise BuildException(image['full_name'], 'Build', code)
+
+        #run_tests(image)
+
+        if not no_push:
+            code = call([
+                builder_binary, 'manifest', 'push', '--all',
+                image['full_name'],
+                'docker://' + image['full_name'],
+            ])
+            if code > 0:
+                raise BuildException(image['full_name'], 'Push', code)
+    else:
+        command = [
+            builder_binary, 'buildx', 'build',
+            '--platform', ','.join(platforms),
+            '--tag', image['full_name'],
+        ]
+        if 'args' in image:
+            for k, v in image['args'].items():
+                command.append('--build-arg')
+                command.append(k + '=' + v)
+
+        if not no_push:
+            command.append('--push')
+        else:
+            # The docker driver cannot load multi-platform images locally.
+            command.extend(['--output', 'type=cacheonly'])
+
+        command.append(path.join('images', image['path']))
+        debug('build command', command)
+        code = call(command)
+        if code > 0:
+            raise BuildException(image['full_name'], 'Build', code)
+
+        #run_tests(image)
 
 
 def remove_image(image):
-    code = call([builder_binary, 'rmi', image['full_name']])
-    if code > 0:
+    if builder_binary == 'podman':
+        call([builder_binary, 'manifest', 'rm', image['full_name']],
+             stdout=DEVNULL, stderr=DEVNULL)
+    code = call([builder_binary, 'rmi', '-f', image['full_name']],
+                stdout=DEVNULL, stderr=DEVNULL)
+    if code != 0 and builder_binary != 'podman':
         raise BuildException(image['full_name'], 'Cleanup', code)
 
 
@@ -254,12 +304,18 @@ def error_exit(error):
 def parse_args():
     parser = ArgumentParser()
     parser.add_argument("--no-push", action='store_true', default=False)
+    parser.add_argument(
+        "--platform",
+        action='append',
+        dest='platforms',
+        help='Target platform (repeatable). Default: linux/amd64,linux/arm64')
     parser.add_argument('committish')
     return parser.parse_args()
 
 
 if __name__ == "__main__":
     args = parse_args()
+    platforms = args.platforms or ['linux/amd64', 'linux/arm64']
     expand_images_config(images)
     changes = changed_images(images, args.committish)
     plan = build_plan(images, changes)
@@ -267,7 +323,7 @@ if __name__ == "__main__":
     last_error = None
     for image in plan:
         try:
-            build_image(image, args.no_push)
+            build_image(image, args.no_push, platforms)
         except BuildException as error:
             last_error = error
             if not image['leaf']:
